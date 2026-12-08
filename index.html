@@ -31,6 +31,9 @@
   .avatar{width:58px;height:58px;border-radius:50%;background:#dfe7f0 center/cover no-repeat;flex:none;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;color:var(--pri);border:2px solid #fff;box-shadow:0 0 0 2px #dfe7f0}
   .avatar.big{width:76px;height:76px;font-size:28px}
   .wset{display:flex;align-items:center;gap:14px;margin-top:6px}
+  .wblock{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px;background:#fbfcfd}
+  .wblock .wtitle{display:flex;justify-content:space-between;align-items:center;font-weight:700}
+  .wdel{background:#fbeae6;color:var(--out)} .wdel.armed{background:var(--out);color:#fff}
   .phone{display:inline-block;color:var(--pri);font-size:16px;font-weight:600;text-decoration:none;direction:ltr;padding:3px 0}
   .whead .status{margin:2px 0 0}
   .status{font-size:14px;color:var(--muted);margin-bottom:12px;min-height:20px}
@@ -170,30 +173,10 @@
   <section class="tab" id="t-settings">
     <div class="card">
       <h2>עובדים</h2>
-      <div class="wset">
-        <div class="avatar big" id="sW1pic"></div>
-        <div style="flex:1">
-          <div style="font-weight:600">עובד 1</div>
-          <button class="b-ghost b-small" id="sW1picBtn" style="margin-top:6px">📷 בחר / צלם תמונה</button>
-          <button class="b-ghost b-small" id="sW1picDel" style="margin-top:6px">הסר</button>
-          <input type="file" id="sW1file" accept="image/*" style="display:none">
-        </div>
-      </div>
-      <div class="row"><div><label>שם פרטי</label><input type="text" id="sW1f"></div><div><label>שם משפחה</label><input type="text" id="sW1l"></div></div>
-      <label>טלפון</label><input type="tel" id="sW1p" inputmode="tel" placeholder="050-1234567">
-      <hr style="border:0;border-top:1px solid var(--line);margin:18px 0 14px">
-      <div class="wset">
-        <div class="avatar big" id="sW2pic"></div>
-        <div style="flex:1">
-          <div style="font-weight:600">עובד 2</div>
-          <button class="b-ghost b-small" id="sW2picBtn" style="margin-top:6px">📷 בחר / צלם תמונה</button>
-          <button class="b-ghost b-small" id="sW2picDel" style="margin-top:6px">הסר</button>
-          <input type="file" id="sW2file" accept="image/*" style="display:none">
-        </div>
-      </div>
-      <div class="row"><div><label>שם פרטי</label><input type="text" id="sW2f"></div><div><label>שם משפחה</label><input type="text" id="sW2l"></div></div>
-      <label>טלפון</label><input type="tel" id="sW2p" inputmode="tel" placeholder="050-1234567">
+      <div id="wList"></div>
+      <button class="full b-in" id="wAdd">➕ הוסף עובד</button>
       <button class="full" id="sSaveW">שמור עובדים</button>
+      <div id="wRemoved"></div>
     </div>
     <div class="card">
       <h2>מנהל ישיר</h2>
@@ -281,6 +264,7 @@
   const dayName = s => { const [y,m,d]=s.split('-').map(Number); return DAYS[new Date(y,m-1,d).getDay()]; };
   const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   const wName = id => (db.settings.workers.find(w=>w.id===id)||{}).name || '?';
+  const activeWorkers = () => db.settings.workers.filter(w=>!w.removed);
   function dur(r){ if(!r.out) return null; let m = toMin(r.out)-toMin(r.in); if(m<0) m+=1440; return m; }
   function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
   function sortRecs(a,b){ return a.date===b.date ? a.in.localeCompare(b.in) : a.date.localeCompare(b.date); }
@@ -324,7 +308,8 @@
   const telHref = p => 'tel:'+String(p||'').replace(/[^\d+]/g,'');
   function renderHome(){
     const box = $('workerCards'); box.innerHTML='';
-    db.settings.workers.forEach(w=>{
+    if(!activeWorkers().length) box.innerHTML='<div class="card hint">אין עובדים. הוסף עובדים בלשונית הגדרות.</div>';
+    activeWorkers().forEach(w=>{
       const o = openRec(w.id);
       const c = document.createElement('div'); c.className='card';
       c.innerHTML = `<div class="whead">${avatarHtml(w)}<div style="flex:1;min-width:0">
@@ -395,13 +380,18 @@
   // ---------- manual ----------
   let editingId = null;
   function fillWorkerSelects(){
-    const opts = db.settings.workers.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join('');
-    $('mWorker').innerHTML = opts;
+    const opts = db.settings.workers.map(w=>`<option value="${w.id}">${esc(w.name)}${w.removed?' (הוסר)':''}</option>`).join('');
+    const mv=$('mWorker').value;
+    $('mWorker').innerHTML = activeWorkers().map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join('');
+    if(mv && activeWorkers().some(w=>w.id===mv)) $('mWorker').value=mv;
     $('rWorker').innerHTML = '<option value="">כולם</option>'+opts;
     $('pWorker').innerHTML = '<option value="">כולם</option>'+opts;
-    const cv=$('cWorker').value;
+    const rv=$('rWorker').value, pv=$('pWorker').value, cv=$('cWorker').value;
+    const keep=(el,v)=>{ if([...el.options].some(o=>o.value===v)) el.value=v; };
+    keep($('rWorker'),rv); keep($('pWorker'),pv);
     $('cWorker').innerHTML = opts+'<option value="">כל העובדים</option>';
-    $('cWorker').value = (cv && [...$('cWorker').options].some(o=>o.value===cv)) ? cv : db.settings.workers[0].id;
+    const first=(activeWorkers()[0]||db.settings.workers[0]||{id:''}).id;
+    $('cWorker').value = (cv && [...$('cWorker').options].some(o=>o.value===cv)) ? cv : first;
     if(typeof clearInfo==='function') clearInfo();
   }
   let autoOpen = false; // form was auto-loaded with an open shift
@@ -563,8 +553,9 @@
     const from=$('pFrom').value, to=$('pTo').value, wsel=$('pWorker').value, detail=$('pDetail').checked;
     if(!from||!to){ toast('יש לבחור טווח תאריכים'); return; }
     if(from>to){ toast('תאריך ההתחלה אחרי תאריך הסיום'); return; }
-    const workers = db.settings.workers.filter(w=>!wsel||w.id===wsel);
+    let workers = db.settings.workers.filter(w=>!wsel||w.id===wsel);
     const recs = db.records.filter(r=>r.date>=from&&r.date<=to&&workers.some(w=>w.id===r.workerId)).sort(sortRecs);
+    workers = workers.filter(w=>!w.removed || recs.some(r=>r.workerId===w.id));
     const s=db.settings;
     let txt = `*דו"ח שעות עבודה – עובדים זמניים במחסן*\n`;
     if(s.mgrName) txt += `לכבוד: ${s.mgrName}\n`;
@@ -688,7 +679,7 @@
   $('pCsv').onclick=async()=>{
     if(!lastReport) return;
     const {recs,from,to}=lastReport, wsel=$('pWorker').value;
-    const workers=db.settings.workers.filter(w=>!wsel||w.id===wsel);
+    const workers=db.settings.workers.filter(w=>(!wsel||w.id===wsel) && (!w.removed || recs.some(r=>r.workerId===w.id)));
     const H=v=>({v,s:1}), B=v=>({v,s:2}), BN=v=>({v,s:5}), N=v=>({v,s:4});
     // summary sheet
     const sum=[[{v:'דו"ח שעות עבודה – עובדים זמניים במחסן',s:3}],['תקופה: '+fmtDate(from)+' – '+fmtDate(to)]];
@@ -735,15 +726,8 @@
   // ---------- settings ----------
   function fillSettings(){
     const s=db.settings;
-    s.workers.forEach((w,i)=>{ const n=i+1;
-      $('sW'+n+'f').value=w.first||''; $('sW'+n+'l').value=w.last||''; $('sW'+n+'p').value=w.phone||'';
-      showPic(i);
-    });
+    renderWorkerSettings();
     $('sMgrName').value=s.mgrName||''; $('sMgrPhone').value=s.mgrPhone||''; $('sMe').value=s.me||'';
-  }
-  function showPic(i){ const w=db.settings.workers[i], el=$('sW'+(i+1)+'pic');
-    el.outerHTML = avatarHtml(w,'big').replace('<div ','<div id="sW'+(i+1)+'pic" ');
-    $('sW'+(i+1)+'picDel').style.display = w.photo ? '' : 'none';
   }
   function resizeImage(file,cb){
     const fr=new FileReader();
@@ -755,22 +739,72 @@
       img.src=fr.result; };
     fr.readAsDataURL(file);
   }
-  [0,1].forEach(i=>{ const n=i+1;
-    $('sW'+n+'picBtn').onclick=()=>$('sW'+n+'file').click();
-    $('sW'+n+'file').onchange=e=>{ const f=e.target.files[0]; if(!f) return;
-      resizeImage(f,url=>{ db.settings.workers[i].photo=url; save(); showPic(i); renderHome(); toast('התמונה נשמרה'); });
-      e.target.value=''; };
-    $('sW'+n+'picDel').onclick=()=>{ delete db.settings.workers[i].photo; save(); showPic(i); renderHome(); toast('התמונה הוסרה'); };
-  });
+  const wById = id => db.settings.workers.find(w=>w.id===id);
+  // copy what was typed in the worker fields into db (without re-rendering)
+  function collectWorkerInputs(){
+    document.querySelectorAll('#wList .wblock').forEach((b,i)=>{
+      const w=wById(b.dataset.wid); if(!w) return;
+      w.first=b.querySelector('.w-f').value.trim(); w.last=b.querySelector('.w-l').value.trim(); w.phone=b.querySelector('.w-p').value.trim();
+      w.name=(w.first+' '+w.last).trim()||('עובד '+(i+1));
+    });
+  }
+  let delArmed=null, delT=null;
+  function renderWorkerSettings(){
+    const list=$('wList'); list.innerHTML='';
+    activeWorkers().forEach((w,i)=>{
+      const b=document.createElement('div'); b.className='wblock'; b.dataset.wid=w.id;
+      b.innerHTML=`<div class="wtitle"><span>עובד ${i+1}</span>
+          <button class="b-small wdel ${delArmed===w.id?'armed':''}">${delArmed===w.id?'⚠️ לחץ שוב להסרה':'🗑️ הסר עובד'}</button></div>
+        <div class="wset">${avatarHtml(w,'big')}
+          <div style="flex:1">
+            <button class="b-ghost b-small w-pic">📷 בחר / צלם תמונה</button>
+            ${w.photo?'<button class="b-ghost b-small w-picdel">הסר תמונה</button>':''}
+            <input type="file" class="w-file" accept="image/*" style="display:none">
+          </div></div>
+        <div class="row"><div><label>שם פרטי</label><input type="text" class="w-f"></div><div><label>שם משפחה</label><input type="text" class="w-l"></div></div>
+        <label>טלפון</label><input type="tel" class="w-p" inputmode="tel" placeholder="050-1234567">`;
+      b.querySelector('.w-f').value=w.first||''; b.querySelector('.w-l').value=w.last||''; b.querySelector('.w-p').value=w.phone||'';
+      const file=b.querySelector('.w-file');
+      b.querySelector('.w-pic').onclick=()=>file.click();
+      file.onchange=e=>{ const f=e.target.files[0]; if(!f) return;
+        resizeImage(f,url=>{ collectWorkerInputs(); w.photo=url; save(); renderWorkerSettings(); renderHome(); toast('התמונה נשמרה'); });
+        e.target.value=''; };
+      const pd=b.querySelector('.w-picdel');
+      if(pd) pd.onclick=()=>{ collectWorkerInputs(); delete w.photo; save(); renderWorkerSettings(); renderHome(); toast('התמונה הוסרה'); };
+      b.querySelector('.wdel').onclick=()=>removeWorker(w.id);
+      list.appendChild(b);
+    });
+    // removed workers (their hours stay in reports)
+    const rem=db.settings.workers.filter(w=>w.removed);
+    $('wRemoved').innerHTML = rem.length ? '<div class="hint" style="margin-top:14px;font-weight:600">עובדים שהוסרו (השעות שלהם נשמרות בדו"חות):</div>'+
+      rem.map(w=>`<div class="rec"><div class="info">${esc(w.name)}</div><button class="b-ghost b-small" data-restore="${w.id}">↩️ החזר</button></div>`).join('') : '';
+    $('wRemoved').querySelectorAll('[data-restore]').forEach(x=>x.onclick=()=>{
+      collectWorkerInputs(); const w=wById(x.dataset.restore); delete w.removed; save(); renderWorkerSettings(); fillWorkerSelects(); renderHome(); toast(w.name+' הוחזר');
+    });
+  }
+  function removeWorker(id){
+    const w=wById(id); if(!w) return;
+    if(openRec(id)){ toast('ל'+w.name+' יש משמרת פתוחה – סגור אותה קודם'); return; }
+    if(delArmed!==id){ collectWorkerInputs(); delArmed=id; clearTimeout(delT); delT=setTimeout(()=>{delArmed=null;renderWorkerSettings();},5000); renderWorkerSettings(); return; }
+    delArmed=null; clearTimeout(delT); collectWorkerInputs();
+    const has=db.records.some(r=>r.workerId===id);
+    if(has) w.removed=true; else db.settings.workers=db.settings.workers.filter(x=>x.id!==id);
+    save(); renderWorkerSettings(); fillWorkerSelects(); renderHome();
+    toast(w.name+' הוסר'+(has?' (השעות שלו נשמרו)':''));
+  }
+  $('wAdd').onclick=()=>{
+    collectWorkerInputs();
+    const n=activeWorkers().length+1;
+    db.settings.workers.push({id:'w'+uid(),first:'',last:'',phone:'',name:'עובד '+n});
+    save(); renderWorkerSettings(); fillWorkerSelects(); renderHome();
+    const blocks=document.querySelectorAll('#wList .wblock'), last=blocks[blocks.length-1];
+    last.scrollIntoView({behavior:'smooth',block:'center'}); setTimeout(()=>last.querySelector('.w-f').focus(),350);
+  };
   function saveSettings(){
     const s=db.settings;
-    s.workers.forEach((w,i)=>{ const n=i+1;
-      w.first=$('sW'+n+'f').value.trim(); w.last=$('sW'+n+'l').value.trim(); w.phone=$('sW'+n+'p').value.trim();
-      w.name=(w.first+' '+w.last).trim()||('עובד '+n);
-    });
-    showPic(0); showPic(1);
+    collectWorkerInputs();
     s.mgrName=$('sMgrName').value.trim(); s.mgrPhone=$('sMgrPhone').value.trim(); s.me=$('sMe').value.trim();
-    save(); fillWorkerSelects(); renderHome(); toast('ההגדרות נשמרו');
+    save(); renderWorkerSettings(); fillWorkerSelects(); renderHome(); toast('ההגדרות נשמרו');
   }
   $('sSave').onclick=saveSettings; $('sSaveW').onclick=saveSettings;
   $('bExport').onclick=()=>download(JSON.stringify(db,null,1),`גיבוי_נוכחות_${dateStr(new Date())}.json`,'application/json');
