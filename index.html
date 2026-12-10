@@ -31,6 +31,12 @@
   .avatar{width:58px;height:58px;border-radius:50%;background:#dfe7f0 center/cover no-repeat;flex:none;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;color:var(--pri);border:2px solid #fff;box-shadow:0 0 0 2px #dfe7f0}
   .avatar.big{width:76px;height:76px;font-size:28px}
   .wset{display:flex;align-items:center;gap:14px;margin-top:6px}
+  .daynav{display:flex;gap:8px;align-items:center}
+  .daynav input{flex:1;min-width:0;width:100%;text-align:center;font-weight:600;padding:9px}
+  .daynav button{white-space:nowrap;flex:none}
+  .dayhead{display:flex;justify-content:space-between;align-items:center;margin:10px 0 2px;font-weight:700;color:var(--pri);min-height:34px}
+  #dayAdd{margin-top:10px} #dayAdd .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+  #dayAdd button{background:#e7f4ee;color:var(--in)}
   .wblock{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px;background:#fbfcfd}
   .wblock .wtitle{display:flex;justify-content:space-between;align-items:center;font-weight:700}
   .wdel{background:#fbeae6;color:var(--out)} .wdel.armed{background:var(--out);color:#fff}
@@ -102,8 +108,15 @@
   <section class="tab active" id="t-home">
     <div id="workerCards"></div>
     <div class="card">
-      <h2>היום</h2>
+      <h2>📅 יומן לפי תאריך</h2>
+      <div class="daynav">
+        <button class="b-ghost b-small" id="dPrev">→ קודם</button>
+        <input type="date" id="dDate">
+        <button class="b-ghost b-small" id="dNext">הבא ←</button>
+      </div>
+      <div class="dayhead"><span id="dLabel"></span> <button class="b-ghost b-small" id="dToday" style="display:none">חזור להיום</button></div>
       <div id="todayList"></div>
+      <div id="dayAdd"></div>
     </div>
   </section>
 
@@ -112,6 +125,7 @@
     <div class="card">
       <h2 id="manualTitle">רישום ידני</h2>
       <div id="mHint" class="hint" style="display:none;color:var(--warn);font-weight:600;font-size:15px;margin:-4px 0 6px"></div>
+      <button class="b-ghost b-small" id="mOther" style="display:none;margin-bottom:6px">📅 רישום ליום אחר במקום זה</button>
       <label>עובד</label>
       <select id="mWorker"></select>
       <label>תאריך</label>
@@ -339,11 +353,29 @@
       }
       box.appendChild(c);
     });
-    const today = dateStr(new Date());
-    const list = db.records.filter(r=>r.date===today).sort(sortRecs);
-    $('todayList').innerHTML = list.length ? list.map(recRow).join('') : '<div class="hint">אין רישומים היום עדיין.</div>';
-    bindRecButtons($('todayList'));
+    renderDay();
   }
+  // ---------- day journal (browse any date) ----------
+  let viewDate = dateStr(new Date());
+  function shiftDate(ds,n){ const [y,m,d]=ds.split('-').map(Number); return dateStr(new Date(y,m-1,d+n)); }
+  function renderDay(){
+    const today=dateStr(new Date()), isToday=viewDate===today;
+    $('dDate').value=viewDate;
+    $('dLabel').textContent=(isToday?'היום · ':viewDate===shiftDate(today,-1)?'אתמול · ':'')+'יום '+dayName(viewDate)+' '+fmtDate(viewDate);
+    $('dToday').style.display=isToday?'none':'';
+    $('dNext').disabled = viewDate>=today;
+    const list = db.records.filter(r=>r.date===viewDate).sort(sortRecs);
+    $('todayList').innerHTML = list.length ? list.map(recRow).join('') : '<div class="hint">אין רישומים ביום זה.</div>';
+    bindRecButtons($('todayList'));
+    const ws=activeWorkers();
+    $('dayAdd').innerHTML = (ws.length && viewDate<=today) ? '<div class="hint" style="margin:0">הוסף רישום ליום זה:</div><div class="chips">'+
+      ws.map(w=>{ const has=list.some(r=>r.workerId===w.id); return `<button class="b-small" data-addfor="${w.id}">${has?'➕ עוד משמרת ל':'➕ '}${esc(w.name)}</button>`; }).join('')+'</div>' : '';
+    $('dayAdd').querySelectorAll('[data-addfor]').forEach(b=>b.onclick=()=>openNewFor(b.dataset.addfor,viewDate));
+  }
+  $('dPrev').onclick=()=>{ viewDate=shiftDate(viewDate,-1); renderDay(); };
+  $('dNext').onclick=()=>{ const t=dateStr(new Date()); if(viewDate<t){ viewDate=shiftDate(viewDate,1); renderDay(); } };
+  $('dToday').onclick=()=>{ viewDate=dateStr(new Date()); renderDay(); };
+  $('dDate').onchange=()=>{ const v=$('dDate').value, t=dateStr(new Date()); if(!v) return; viewDate = v>t ? t : v; renderDay(); };
 
   function clockIn(wid){
     const n = new Date();
@@ -398,7 +430,14 @@
   function resetManual(){
     editingId=null; autoOpen=false; $('manualTitle').textContent='רישום ידני';
     $('mDate').value=dateStr(new Date()); $('mIn').value=''; $('mOut').value=''; $('mNote').value='';
-    $('mCancel').style.display='none'; $('mSave').textContent='שמור'; $('mHint').style.display='none';
+    $('mCancel').style.display='none'; $('mSave').textContent='שמור'; $('mHint').style.display='none'; $('mOther').style.display='none';
+  }
+  let manualPreset=null;
+  function openNewFor(wid,date){ manualPreset={wid,date}; showTab('t-manual'); }
+  // switch the form from "complete open shift" to a fresh record (any date)
+  function toNewRecord(date){
+    const wid=$('mWorker').value; resetManual(); $('mWorker').value=wid; $('mDate').value=date||dateStr(new Date());
+    $('manualTitle').textContent='רישום ליום '+fmtDate($('mDate').value);
   }
   function loadRec(r){
     editingId=r.id;
@@ -413,16 +452,21 @@
   }
   // if selected worker has an open shift – load it so only the exit time is needed
   function syncManual(){
+    if(manualPreset){ const pr=manualPreset; manualPreset=null; resetManual(); $('mWorker').value=pr.wid; $('mDate').value=pr.date;
+      $('manualTitle').textContent='רישום ליום '+fmtDate(pr.date)+' ('+dayName(pr.date)+')'; return; }
     if(editingId && !autoOpen) return;
     const wid=$('mWorker').value; resetManual(); $('mWorker').value=wid;
     const o=openRec(wid);
     if(o){
       loadRec(o); autoOpen=true; $('manualTitle').textContent='השלמת יציאה';
       $('mHint').textContent='⚠️ ל'+wName(wid)+' יש משמרת פתוחה מ-'+fmtShort(o.date)+' בשעה '+o.in+'. הזן שעת יציאה ולחץ עדכן.';
-      $('mHint').style.display='block'; $('mSave').textContent='עדכן יציאה';
+      $('mHint').style.display='block'; $('mSave').textContent='עדכן יציאה'; $('mOther').style.display='';
     }
   }
   $('mWorker').onchange=syncManual;
+  $('mOther').onclick=()=>{ toNewRecord(shiftDate(dateStr(new Date()),-1)); toast('בחר תאריך ושעות'); };
+  $('mDate').onchange=()=>{ if(autoOpen){ const d=$('mDate').value; toNewRecord(d); }
+    else if(!editingId) $('manualTitle').textContent='רישום ליום '+fmtDate($('mDate').value); };
   $('mCancel').onclick=()=>{ resetManual(); showTab('t-records'); };
   $('mSave').onclick=()=>{
     const wid=$('mWorker').value, date=$('mDate').value, tin=$('mIn').value, tout=$('mOut').value||null, note=$('mNote').value.trim();
@@ -436,7 +480,7 @@
       db.records.push({id:uid(),workerId:wid,date,in:tin,out:tout,note});
       toast('הרישום נשמר');
     }
-    save(); resetManual(); syncManual(); renderHome();
+    viewDate = date; save(); resetManual(); syncManual(); renderHome();
   };
 
   // ---------- clock-dial time picker ----------
